@@ -21,10 +21,10 @@ Linux only. Desktop sound goes through whatever `mpv` picks (PipeWire, PulseAudi
 ## Install
 
 1. Install the packages for your system. Run these as root (for example with `sudo`).
-   The `mutagen` package is optional and provides `mid3v2`.
+   The `mutagen` package is optional and provides `mid3v2`. Alpine has no `mid3v2`, so `-ai` does not tag there.
 
        # Debian, Ubuntu, Mint
-       apt install mpv fzf python3 ffmpeg curl unzip python3-mutagen
+       apt install mpv fzf python3 ffmpeg curl ca-certificates unzip python3-mutagen
        # Fedora
        dnf install mpv fzf python3 ffmpeg-free curl unzip python3-mutagen
        # Arch, Manjaro
@@ -32,7 +32,7 @@ Linux only. Desktop sound goes through whatever `mpv` picks (PipeWire, PulseAudi
        # openSUSE Tumbleweed
        zypper install mpv fzf python3 ffmpeg curl unzip python3-mutagen
        # Alpine
-       apk add bash mpv fzf python3 ffmpeg curl py3-mutagen deno
+       apk add bash mpv fzf python3 ffmpeg curl deno
 
 2. Install the official `yt-dlp` program. Distribution packages are often too old for YouTube.
 

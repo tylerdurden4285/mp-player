@@ -878,8 +878,8 @@ cmd_download() {
        command -v ollama >/dev/null 2>&1 && command -v mid3v2 >/dev/null 2>&1; then
         local tags artist song_title
         tags=$(ollama_extract_tags "$title")
-        artist=$(echo "$tags" | awk -F': ' '/^Artist:/ {print $2}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-        song_title=$(echo "$tags" | awk -F': ' '/^Title:/ {print $2}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        artist=$(echo "$tags" | sed -n 's/^Artist: //p' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+        song_title=$(echo "$tags" | sed -n 's/^Title: //p' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
         if [[ -n "$artist" && -n "$song_title" ]]; then
             mid3v2 --artist "$artist" --song "$song_title" "$filepath" 2>/dev/null || true
             echo "Tagged: $artist - $song_title"
@@ -974,7 +974,7 @@ cmd_playlist() {
 # timeout each). Successful or known-missing lookups are cached;
 # "" in the cache is a tombstone (deleted/private items, no retries).
 # Delete the titles file to force re-fetching. Tabs in titles become
-# spaces so fzf/awk column slicing stays intact.
+# spaces so fzf/cut column slicing stays intact.
 hist_render_listing() {
     python3 -I -c '
 import json, os, re, subprocess, sys
@@ -1129,8 +1129,8 @@ cmd_history() {
             --prompt='Re-play: ' --height=15 --reverse) || true
     [[ -z "$picked_row" ]] && return 0
 
-    picked_url=$(printf '%s\n' "$picked_row" | awk -F'\t' '{print $3}')
-    picked_title=$(printf '%s\n' "$picked_row" | awk -F'\t' '{print $4}')
+    picked_url=$(printf '%s\n' "$picked_row" | cut -f3)
+    picked_title=$(printf '%s\n' "$picked_row" | cut -f4)
     [[ -z "$picked_url" ]] && return 0
 
     launch_mpv "$picked_url" "best" "history" "$picked_title" "$RESUME"

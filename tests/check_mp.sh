@@ -67,6 +67,7 @@ check "player output cannot forge the saved link" '[ "$(saved s2)" = "$good" ]'
 : > "$t/mpv.args"; rm -f "$t/tags"
 run history > /dev/null 2>&1 || true; sleep 0.5
 check "player output cannot forge history" '! grep -qF -- "$evil" "$t/mpv.args"'
+check "history replays the real link" 'grep -qxF -- "$good" "$t/mpv.args"'
 
 reset
 run fav -h play optionlink > /dev/null 2>&1 || true; sleep 0.3
