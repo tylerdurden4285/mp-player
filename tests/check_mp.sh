@@ -111,4 +111,11 @@ for tool in find awk; do printf '#!/bin/sh\nexit 127\n' > "$t/bin/$tool"; chmod 
 check "download works without find or awk" 'run dl "$good&x=1" > /dev/null 2>&1 && run dl https://youtu.be/abc123 > /dev/null 2>&1'
 rm "$t/bin/find" "$t/bin/awk"
 
+reset
+run fav -h -resume play titled > /dev/null; played
+check "-resume saves the position without any mpv settings" 'grep -qxF -- "--save-position-on-quit" "$t/mpv.args" && grep -qxF -- "--resume-playback" "$t/mpv.args"'
+reset
+run fav -h play titled > /dev/null; played
+check "without -resume nothing is saved" 'grep -qxF -- "--no-save-position-on-quit" "$t/mpv.args"'
+
 exit "$fail"

@@ -15,22 +15,20 @@ Linux only. Desktop sound goes through whatever `mpv` picks (PipeWire, PulseAudi
 | `fzf` | picking a result |
 | `ffmpeg` | downloads |
 | Deno | YouTube support in `yt-dlp` |
-| `ollama` (optional) | the `-ai` flag |
-| `mid3v2` (optional) | artist and title tags with `mp dl -ai` |
+| `ollama` (optional) | the `-ai` flag: rewrites searches and tags downloads |
 
 ## Install
 
 1. Install the packages for your system. Run these as root (for example with `sudo`).
-   The `mutagen` package is optional and provides `mid3v2`. Alpine has no `mid3v2`, so `-ai` does not tag there.
 
        # Debian, Ubuntu, Mint
-       apt install mpv fzf python3 ffmpeg curl ca-certificates unzip python3-mutagen
+       apt install mpv fzf python3 ffmpeg curl ca-certificates unzip
        # Fedora
-       dnf install mpv fzf python3 ffmpeg-free curl unzip python3-mutagen
+       dnf install mpv fzf python3 ffmpeg-free curl unzip
        # Arch, Manjaro
-       pacman -S mpv fzf python ffmpeg curl python-mutagen deno
+       pacman -S mpv fzf python ffmpeg curl deno
        # openSUSE Tumbleweed
-       zypper install mpv fzf python3 ffmpeg curl unzip python3-mutagen
+       zypper install mpv fzf python3 ffmpeg curl unzip
        # Alpine
        apk add bash mpv fzf python3 ffmpeg curl deno
 
@@ -53,23 +51,76 @@ Linux only. Desktop sound goes through whatever `mpv` picks (PipeWire, PulseAudi
        mp --version
        mp url -1 "big buck bunny"
 
-## Use
+## Everyday commands
 
-    mp "lofi hip hop"               # search, pick, play audio
-    mp -1 "lofi hip hop"            # play the first result
-    mp -h "lofi hip hop"            # no window (-h is not help)
-    mp -v <link>                    # play video
-    mp -resume <link>               # remember the playback position
-    mp dl "big buck bunny"          # download audio
-    mp url "big buck bunny"         # print the link only
-    mp playlist "lofi"              # search playlists
-    mp playlist -d "lofi"           # download a playlist
+    mp "lofi hip hop"               # search, pick from the list, play
+    mp -1 "lofi hip hop"            # play the first result, no list
+    mp -1 -h "lofi hip hop"         # play in the background, no window
+    pkill mpv                       # stop it (stops every mpv you run)
+    mp -v "big buck bunny"          # watch the video
+    mp https://youtu.be/ID          # play a link (YouTube or Rumble)
+    mp -resume https://youtu.be/ID  # continue a long talk or audiobook
+
+### Download
+
+    mp dl "big buck bunny"          # pick a result, save its audio
+    mp dl https://youtu.be/ID       # save the audio of a link
+    mp dl -pl "lofi hip hop"        # save a whole playlist
+    mp url "big buck bunny"         # only print the link
+
+Files go to `~/Music/yt-dlp`.
+
+### Playlists
+
+    mp playlist "lofi hip hop"      # search playlists, play one
+    mp playlist -1 -h "focus music" # first playlist, in the background
+    mp playlist -d "lofi hip hop"   # download one
+
+Playing a playlist stops after its first 50 entries. Downloading fetches all of them.
+
+### Favorites
+
     mp fav save focus music         # save the last thing you played
-    mp fav play focus music
-    mp history                      # replay something recent
-    mp --logs                       # watch the player log
+    mp fav                          # list your favorites
+    mp fav play focus music         # play one
+    mp focus music                  # short form of the same
+    mp fav -h play focus music      # play one in the background
+    mp dl focus music               # download one
+    mp fav add jazz <link>          # save a link (one-word name)
+    mp fav rename jazz swing        # one-word names only
+    mp fav remove focus music
 
-Full reference: `mp --help`, `mp --man`, `mp <subcommand> --help`.
+### Recently played
+
+    mp history                      # pick something you played before
+    mp history -resume              # and continue where you stopped
+
+Flags go after the subcommand word: `mp fav -h play x`, not `mp -h fav play x`.
+`-h` means no window, not help. Help is `--help`.
+
+## While something plays
+
+| Key in the `mpv` window | Action |
+|---|---|
+| space | pause |
+| left, right | seek 5 seconds |
+| up, down | seek 1 minute |
+| 9, 0 | volume down, up |
+| m | mute |
+| `<`, `>` | previous, next in a playlist |
+| q | quit |
+| Q | quit and remember the position |
+
+## When something does not work
+
+| Problem | Try |
+|---|---|
+| nothing plays | `mp --logs` shows the player messages |
+| YouTube errors | `yt-dlp -U` updates `yt-dlp` |
+| warning about a JavaScript runtime | install Deno (step 3) |
+| a search returns nothing useful | `YT_DEBUG=1 mp url -1 "your words"` |
+
+Full reference: `mp --help`, `mp --man | less`, `mp <subcommand> --help`.
 
 ## Settings
 

@@ -66,6 +66,13 @@ Global flags:
   --man             show full manpage-style help
   --logs            tail the mpv log file
 
+Flags go after the subcommand: "mp fav -h play x", not "mp -h fav play x".
+
+While playing:
+  window keys     space pause, arrows seek, 9/0 volume, m mute,
+                  < > previous/next, q quit, Q quit and remember
+  pkill mpv       stop playback started with -h (stops every mpv)
+
 Favorites:
   mp fav list                       list saved favorites
   mp fav playlist "query"           search playlists, save selected
@@ -94,6 +101,10 @@ Examples:
   mp fav save morning ritual               # save what is playing (no URL needed)
   mp fav play morning ritual               # play saved favorite
   mp history                               # replay something you played before
+  mp -resume https://youtu.be/ID            # continue where you stopped
+  mp dl https://youtu.be/ID                 # download a link
+  mp dl morning ritual                      # download a saved favorite
+  mp --logs                                 # see why something did not play
 EOF
 }
 
@@ -191,14 +202,60 @@ FLAGS
 
        --man   Show this manpage.
 
+       -pl, --playlist
+               Search for a playlist instead of a single video.
+
+       -resume, --resume
+               Start where you stopped last time, and remember the
+               position again when you quit. Old aliases: -pod,
+               --podcast, -book, --audiobook.
+
+       Flags go after the subcommand word. "mp -h fav play x"
+       searches for those words; write "mp fav -h play x".
+
+EXAMPLES
+       mp "lofi hip hop"              search, pick, play
+       mp -1 -h "lofi hip hop"        play the first result, no window
+       mp -v "big buck bunny"         watch the video
+       mp https://youtu.be/ID         play a link
+       mp -resume https://youtu.be/ID continue a long recording
+       mp dl https://youtu.be/ID      download the audio of a link
+       mp dl -pl "lofi hip hop"       download a whole playlist
+       mp fav save focus music        save the last thing played
+       mp fav play focus music        play it again
+       mp focus music                 short form of the same
+       mp dl focus music              download a favorite
+       mp history                     pick from recent plays
+
+PLAYBACK CONTROL
+       In the mpv window: space pause, left/right seek, up/down
+       longer seek, 9/0 volume, m mute, < and > previous and next
+       playlist entry, q quit, Q quit and remember the position.
+
+       Without a window (-h) playback continues in the background.
+       Stop it with "pkill mpv", which stops every mpv you run.
+
+       Playing a playlist is limited to its first 50 entries.
+       Downloading a playlist fetches all of them.
+
+TROUBLESHOOTING
+       mp --logs                      follow the player messages
+       yt-dlp -U                      update yt-dlp
+       YT_DEBUG=1 mp url -1 "x"       show what a search returns
+
 CONFIGURATION
        ~/.config/yt-dlp/ytmusic.env
                YT_OLLAMA_MODEL     ollama model name
                YT_OLLAMA_DISABLE   set to 1 to disable AI
                YT_DOWNLOAD_DIR     target download directory
+               YT_LOG_FILE         player log file
+               YT_DEBUG            set to 1 for debug lines
 
        ~/.config/yt-dlp/favorites.json
                Saved favorites (name, type, title, url, uploader).
+
+       ~/.config/yt-dlp/yt.log
+               Searches and player messages.
 
        ~/.config/yt-dlp/history.log
                One line per playback; used by history and fav save.
@@ -250,7 +307,7 @@ HISTORY
 DEPENDENCIES
        Required: yt-dlp, mpv, fzf, python3, ffmpeg (downloads), a
        JavaScript runtime for YouTube (deno or node).
-       Optional: ollama (-ai), mid3v2 (-ai tagging).
+       Optional: ollama (-ai).
 
 FILES
        ~/.local/bin/mp
@@ -302,6 +359,7 @@ Flags:
 Examples:
   mp url "foo fighters pretender"   # print the YouTube URL
   mp url https://youtu.be/xyz       # print the URL as-is
+  mp url morning ritual             # print a favorite's URL
   mp url -pl "lofi hip hop"         # print a playlist URL
 
 Note: -h is headless, not help. Use --help for help.
@@ -317,7 +375,7 @@ Usage: mp dl [flags] <query|url>
 
 Flags:
   -1, --first       auto-select the first result (skip fzf)
-  -ai               query expansion + auto artist/title tagging (mid3v2)
+  -ai               query expansion + artist/title tags (ollama, ffmpeg)
   -pl, --playlist   search for a playlist and download it
 
 Notes:
@@ -326,6 +384,8 @@ Notes:
 
 Examples:
   mp dl "foo fighters pretender"    # download one track
+  mp dl https://youtu.be/xyz        # download a link
+  mp dl morning ritual              # download a saved favorite
   mp dl playlist "best of 90s"      # search + download a playlist
   mp dl -1 "pretender"              # no fzf, first result
   mp dl -1 -ai "pretender"          # auto-tag the download
@@ -674,6 +734,8 @@ launch_mpv() {
 
     if [[ "$resume_wanted" != true ]]; then
         mpv_args+=(--no-resume-playback --no-save-position-on-quit)
+    else
+        mpv_args+=(--resume-playback --save-position-on-quit)
     fi
 
     record_play "$cmd_label" "$url" "$resume_wanted" "$title"
@@ -870,19 +932,22 @@ cmd_download() {
     if [[ -n "$id" ]]; then
         filepath=$(ls -t "$YT_DOWNLOAD_DIR"/*"[${id}]".* 2>/dev/null | head -n 1) || true
     fi
-    if [[ -z "$filepath" ]]; then
-        filepath=$(ls -t "$YT_DOWNLOAD_DIR"/*.* 2>/dev/null | head -n 1) || true
-    fi
-
     if [[ -n "$filepath" && -n "$title" && "$USE_AI" == true && "$YT_OLLAMA_DISABLE" != "1" ]] && \
-       command -v ollama >/dev/null 2>&1 && command -v mid3v2 >/dev/null 2>&1; then
-        local tags artist song_title
+       command -v ollama >/dev/null 2>&1 && command -v ffmpeg >/dev/null 2>&1; then
+        local tags artist song_title tagged
         tags=$(ollama_extract_tags "$title")
         artist=$(echo "$tags" | sed -n 's/^Artist: //p' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
         song_title=$(echo "$tags" | sed -n 's/^Title: //p' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
         if [[ -n "$artist" && -n "$song_title" ]]; then
-            mid3v2 --artist "$artist" --song "$song_title" "$filepath" 2>/dev/null || true
-            echo "Tagged: $artist - $song_title"
+            tagged="${filepath%.*}.tagged.${filepath##*.}"
+            if ffmpeg -nostdin -loglevel error -y -i "file:$filepath" -map 0 -c copy \
+                    -metadata "artist=$artist" -metadata "title=$song_title" "file:$tagged"; then
+                mv -f -- "$tagged" "$filepath"
+                echo "Tagged: $artist - $song_title"
+            else
+                rm -f -- "$tagged"
+                echo "mp: could not tag the file." >&2
+            fi
         fi
     fi
 }
