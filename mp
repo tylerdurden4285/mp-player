@@ -857,7 +857,7 @@ cmd_download() {
         return
     fi
 
-    local title id filepath
+    local title id filepath=""
     title=$(yt-dlp --no-download --print "%(title)s" -- "$url" 2>/dev/null)
     id=$(yt-dlp --no-download --print "%(id)s" -- "$url" 2>/dev/null)
 
@@ -868,10 +868,10 @@ cmd_download() {
         -- "$url"
 
     if [[ -n "$id" ]]; then
-        filepath=$(find "$YT_DOWNLOAD_DIR" -type f -name "*${id}*" -print -quit 2>/dev/null)
+        filepath=$(ls -t "$YT_DOWNLOAD_DIR"/*"[${id}]".* 2>/dev/null | head -n 1) || true
     fi
     if [[ -z "$filepath" ]]; then
-        filepath=$(ls -t "$YT_DOWNLOAD_DIR"/*.* 2>/dev/null | head -1)
+        filepath=$(ls -t "$YT_DOWNLOAD_DIR"/*.* 2>/dev/null | head -n 1) || true
     fi
 
     if [[ -n "$filepath" && -n "$title" && "$USE_AI" == true && "$YT_OLLAMA_DISABLE" != "1" ]] && \

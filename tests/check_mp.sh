@@ -105,4 +105,10 @@ python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.append({"nam
 run fav -h play other > /dev/null; played; sleep 0.5
 check "other sites cannot trigger a yt-dlp update" '! grep -qxF -- "--update-to" "$t/yt-dlp.args"'
 
+reset
+page title Song uploader u id abc123
+for tool in find awk; do printf '#!/bin/sh\nexit 127\n' > "$t/bin/$tool"; chmod +x "$t/bin/$tool"; done
+check "download works without find or awk" 'run dl "$good&x=1" > /dev/null 2>&1 && run dl https://youtu.be/abc123 > /dev/null 2>&1'
+rm "$t/bin/find" "$t/bin/awk"
+
 exit "$fail"
