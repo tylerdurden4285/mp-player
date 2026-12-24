@@ -28,11 +28,6 @@ FAV_FILE="${CONFIG_DIR}/favorites.json"
 HIST_TITLES_FILE="${CONFIG_DIR}/history-titles.json"
 mkdir -p "$(dirname "$LOG_FILE")" "$CONFIG_DIR"
 
-# first run after an upgrade: carry the earlier history over
-if [[ ! -f "$PLAY_FILE" && -f "$LOG_FILE" ]]; then
-    LC_ALL=C grep -aE '^\[[^]]+\] cmd=[^ ]+ url=https?://' "$LOG_FILE" > "$PLAY_FILE" || true
-fi
-
 # Keep log file bounded to prevent performance degradation in history/fav
 if [[ -f "$LOG_FILE" ]] && [[ $(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0) -gt 10485760 ]]; then
     tail -n 10000 "$LOG_FILE" > "${LOG_FILE}.tmp" && mv -f "${LOG_FILE}.tmp" "$LOG_FILE"
@@ -629,7 +624,10 @@ run_mpv_auto_update() {
         # fast. A healthy session that hiccuped on one playlist item is
         # left alone - no surprise replay after you quit.
         reason=""
-        if tail -n 20 "$LOG_FILE" | grep -aq "HTTP error 403 Forbidden" \
+        # only for the supported sites: a media file's tags can spell out these errors
+        if ! [[ "$target_url" =~ ^https://([a-z]+\.)?(youtube\.com|youtu\.be|rumble\.com)/ ]]; then
+            :
+        elif tail -n 20 "$LOG_FILE" | grep -aq "HTTP error 403 Forbidden" \
                 && ! tail -n 40 "$LOG_FILE" | grep -aq '^AO: ' \
                 && (( $(date +%s) - t0 < 120 )); then
             reason="403 error"

@@ -93,4 +93,15 @@ printf "open('%s', 'w')\n" "$t/ran" > "$t/cwd/json.py"
 (cd "$t/cwd" && run fav list > /dev/null 2>&1) || true
 check "files in the current folder are not run" '[ ! -e "$t/ran" ]'
 
+reset
+printf '[2026-01-01 00:00:00] cmd=play url=%s title=Favourite\n' "$evil" > "$t/.config/yt-dlp/yt.log"
+run fav save s3 > /dev/null 2>&1 || true
+check "old player logs are not trusted as history" '[ -z "$(saved s3)" ]'
+
+reset
+printf 'Requested format is not available\n' > "$t/tags"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.append({"name":"other","type":"video","title":"x","url":"https://media.example/a.mp4","uploader":"u","resume":False}); json.dump(d,open(p,"w"))' "$t/.config/yt-dlp/favorites.json"
+run fav -h play other > /dev/null; played; sleep 0.5
+check "other sites cannot trigger a yt-dlp update" '! grep -qxF -- "--update-to" "$t/yt-dlp.args"'
+
 exit "$fail"
