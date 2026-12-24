@@ -38,6 +38,9 @@ Linux only. Desktop sound goes through whatever `mpv` picks (PipeWire, PulseAudi
        curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o ~/.local/bin/yt-dlp
        chmod +x ~/.local/bin/yt-dlp
 
+   This needs Python 3.11 or newer. On older systems, such as Ubuntu 22.04 or Mint 21,
+   download `yt-dlp_linux` (x86_64) from the same page and save it as `~/.local/bin/yt-dlp`.
+
 3. Install [Deno](https://deno.land) if step 1 did not (Debian, Ubuntu, Fedora, openSUSE):
 
        curl -fsSL https://deno.land/install.sh | sh
