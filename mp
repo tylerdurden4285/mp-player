@@ -22,9 +22,16 @@ YT_DOWNLOAD_DIR="${YT_DOWNLOAD_DIR:-${HOME}/Music/yt-dlp}"
 YT_OLLAMA_DISABLE="${YT_OLLAMA_DISABLE:-0}"
 DEBUG="${YT_DEBUG:-0}"
 LOG_FILE="${YT_LOG_FILE:-${CONFIG_DIR}/yt.log}"
+# written only by mp itself, so text from players and web pages cannot forge entries
+PLAY_FILE="${CONFIG_DIR}/history.log"
 FAV_FILE="${CONFIG_DIR}/favorites.json"
 HIST_TITLES_FILE="${CONFIG_DIR}/history-titles.json"
-mkdir -p "$(dirname "$LOG_FILE")"
+mkdir -p "$(dirname "$LOG_FILE")" "$CONFIG_DIR"
+
+# first run after an upgrade: carry the earlier history over
+if [[ ! -f "$PLAY_FILE" && -f "$LOG_FILE" ]]; then
+    LC_ALL=C grep -aE '^\[[^]]+\] cmd=[^ ]+ url=https?://' "$LOG_FILE" > "$PLAY_FILE" || true
+fi
 
 # Keep log file bounded to prevent performance degradation in history/fav
 if [[ -f "$LOG_FILE" ]] && [[ $(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0) -gt 10485760 ]]; then
@@ -155,7 +162,7 @@ SUBCOMMANDS
        history
                Replay something you played before: lists up to the
                last 50 distinct played items (newest first), pick
-               one with fzf to play it. Built from the play log.
+               one with fzf to play it. Built from history.log.
                Titles come from the log, a title cache, or a
                bounded fresh lookup on YouTube (cached after the
                first fetch).
@@ -197,6 +204,9 @@ CONFIGURATION
 
        ~/.config/yt-dlp/favorites.json
                Saved favorites (name, type, title, url, uploader).
+
+       ~/.config/yt-dlp/history.log
+               One line per playback; used by history and fav save.
 
        ~/.config/yt-dlp/history-titles.json
                History title cache (url to title; "" marks entries
@@ -462,7 +472,7 @@ mp fav save - save the currently (or last) playing item as a favorite
 Usage: mp fav save [-resume] [name]
 
 Grabs the URL of the most recently started playback from the play log
-(~/.config/yt-dlp/yt.log). You never need to copy the URL. It then
+(~/.config/yt-dlp/history.log). You never need to copy the URL. It then
 fetches the title/uploader and saves it, like "mp fav add" would.
 Omit the name and it prompts for one. Works for anything mp started:
 playlists, videos, Rumble channels.
@@ -586,6 +596,12 @@ log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG_FILE"
 }
 
+# record_play <cmd> <url> <resume> <title>: one line per playback
+record_play() {
+    local title="${4//[$'\r\n']/ }"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] cmd=$1 url=$2 headless=$HEADLESS video=$VIDEO resume=$3 title=$title" >> "$PLAY_FILE"
+}
+
 
 run_mpv_auto_update() {
     local target_url="$1"
@@ -646,6 +662,7 @@ log_mpv() {
 # Builds shared mpv args (audio/video/playlist/resume) and launches.
 launch_mpv() {
     local url="$1" video_fmt="$2" cmd_label="$3" title="${4:-}" resume_wanted="${5:-false}"
+    [[ "$url" =~ ^https?://[^[:space:]]+$ ]] || { echo "mp: not a web link, not playing it: $url" >&2; return 1; }
 
     local mpv_args=(--audio-buffer=1.0)
     if [[ "$VIDEO" == true ]]; then
@@ -661,21 +678,14 @@ launch_mpv() {
         mpv_args+=(--no-resume-playback --no-save-position-on-quit)
     fi
 
-    log "cmd=$cmd_label url=$url headless=$HEADLESS video=$VIDEO resume=$resume_wanted title=$title"
+    record_play "$cmd_label" "$url" "$resume_wanted" "$title"
     run_mpv_auto_update "$url" "${mpv_args[@]}"
 }
 
 # fav_last_url - URL of the most recently started playback, from the log
 fav_last_url() {
-    local url
-    url=$(LC_ALL=C sed -nE 's#^\[[^]]+\] cmd=[^ ]+ url=(https?://[^ ]+).*#\1#p' "$LOG_FILE" 2>/dev/null \
-        | tail -n 1)
-    if [[ -z "$url" ]]; then
-        url=$(LC_ALL=C grep -a '^--- mpv start: ' "$LOG_FILE" 2>/dev/null \
-            | sed -nE 's#^--- mpv start: (https?://[^[:space:]]+).*#\1#p' \
-            | tail -n 1)
-    fi
-    printf '%s' "$url"
+    LC_ALL=C sed -nE 's#^\[[^]]+\] cmd=[^ ]+ url=(https?://[^ ]+).*#\1#p' "$PLAY_FILE" 2>/dev/null \
+        | tail -n 1
 }
 
 # ── ollama helpers ─────────────────────────────────────────────────
@@ -701,6 +711,10 @@ YouTube title: $title" 2>/dev/null
 
 # ── core resolver ────────────────────────────────────────────────────
 
+is_youtube_link() {
+    [[ "$1" =~ ^https://(www\.)?youtube\.com/[^[:space:]]+$ ]]
+}
+
 is_playlist_url() {
     local url="$1"
     [[ "$url" =~ list= ]] || [[ "$url" =~ /playlist\? ]] || [[ "$url" =~ rumble\.com/c/ ]] || [[ "$url" =~ rumble\.com/user/ ]] || [[ "$url" =~ rumble\.com/playlists/ ]]
@@ -712,7 +726,7 @@ resolve() {
     # 1. Favorite lookup (check if query matches a saved favorite name)
     if [[ -f "$FAV_FILE" ]]; then
         local fav_url
-        fav_url=$(python3 -c '
+        fav_url=$(python3 -I -c '
 import json, sys
 try:
     with open(sys.argv[1]) as f:
@@ -752,7 +766,7 @@ except Exception:
     if ! stderr_out=$(mktemp); then echo "Failed to create temp file" >&2; return 1; fi
 
     if ! raw_results=$(yt-dlp "ytsearch10:${search_query}" \
-        --print "%(title)s"$'\t'"%(duration)s"$'\t'"%(channel)s"$'\t'"%(id)s" \
+        --print "%(id)s"$'\t'"%(title)s"$'\t'"%(duration)s"$'\t'"%(channel)s" \
         2>"$stderr_out"); then
         local rc=$?
         echo "Error: yt-dlp search failed (exit code $rc)." >&2
@@ -767,19 +781,19 @@ except Exception:
     local sel_line title id
     if [[ "$FIRST" == true ]]; then
         sel_line=$(echo "$raw_results" | head -1)
-        id=$(echo "$sel_line" | awk -F'\t' '{print $4}')
+        id=$(echo "$sel_line" | cut -f1)
         [[ "$DEBUG" == "1" ]] && echo "[DEBUG] first result id: ${id:-<none>}" >&2
     else
         sel_line=$(echo "$raw_results" | \
-            fzf --delimiter=$'\t' --with-nth=1,2,3 \
+            fzf --delimiter=$'\t' --with-nth=2,3,4 \
                 --prompt='Select: ' --height=15 --reverse)
-        id=$(echo "$sel_line" | awk -F'\t' '{print $4}')
+        id=$(echo "$sel_line" | cut -f1)
         [[ "$DEBUG" == "1" ]] && echo "[DEBUG] selected id: ${id:-<none>}" >&2
     fi
     [[ -z "$sel_line" ]] && return 1
 
-    RESOLVED_TITLE=$(echo "$sel_line" | cut -f1)
-    [[ -n "$id" ]] && echo "https://www.youtube.com/watch?v=${id}"
+    RESOLVED_TITLE=$(echo "$sel_line" | cut -f2)
+    [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] && echo "https://www.youtube.com/watch?v=${id}"
 }
 
 # ── commands ─────────────────────────────────────────────────────────
@@ -890,7 +904,7 @@ cmd_playlist() {
     esac
 
     local encoded_query
-    encoded_query=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$QUERY")
+    encoded_query=$(python3 -I -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$QUERY")
 
     local search_url="https://www.youtube.com/results?search_query=${encoded_query}&sp=EgIQAw%3D%3D"
     [[ "$DEBUG" == "1" ]] && echo "[DEBUG] playlist search URL: $search_url" >&2
@@ -899,7 +913,7 @@ cmd_playlist() {
     if ! stderr_out=$(mktemp); then echo "Failed to create temp file" >&2; return 1; fi
 
     if ! raw_results=$(yt-dlp --flat-playlist \
-        --print "%(title)s"$'\t'"%(webpage_url)s"$'\t'"%(uploader)s" \
+        --print "%(webpage_url)s"$'\t'"%(title)s"$'\t'"%(uploader)s" \
         "$search_url" 2>"$stderr_out"); then
         local rc=$?
         echo "Error: yt-dlp playlist search failed (exit code $rc)." >&2
@@ -914,18 +928,19 @@ cmd_playlist() {
     local sel_line selected_url selected_title
     if [[ "$FIRST" == true ]]; then
         sel_line=$(echo "$raw_results" | head -1)
-        selected_url=$(echo "$sel_line" | awk -F'\t' '{print $2}')
+        selected_url=$(echo "$sel_line" | cut -f1)
         [[ "$DEBUG" == "1" ]] && echo "[DEBUG] first playlist: ${selected_url}" >&2
     else
         sel_line=$(echo "$raw_results" | \
-            fzf --delimiter=$'\t' --with-nth=1,3 \
+            fzf --delimiter=$'\t' --with-nth=2,3 \
                 --prompt='Select playlist: ' --height=15 --reverse)
-        selected_url=$(echo "$sel_line" | awk -F'\t' '{print $2}')
+        selected_url=$(echo "$sel_line" | cut -f1)
         [[ "$DEBUG" == "1" ]] && echo "[DEBUG] selected playlist: ${selected_url:-<none>}" >&2
     fi
 
     [[ -z "$selected_url" ]] && return
-    selected_title=$(echo "$sel_line" | cut -f1)
+    is_youtube_link "$selected_url" || { echo "mp: that result has no YouTube link." >&2; return 1; }
+    selected_title=$(echo "$sel_line" | cut -f2)
 
     # Default to play; override hierarchy: PLAYLIST_AUTO_ACTION > DOWNLOAD > prefix > default
     local action="p"
@@ -963,7 +978,7 @@ cmd_playlist() {
 # Delete the titles file to force re-fetching. Tabs in titles become
 # spaces so fzf/awk column slicing stays intact.
 hist_render_listing() {
-    python3 -c '
+    python3 -I -c '
 import json, os, re, subprocess, sys
 
 log_file, cache_file = sys.argv[1], sys.argv[2]
@@ -976,7 +991,7 @@ max_items = 50
 
 entries = []
 try:
-    with open(log_file, encoding="utf-8", errors="ignore") as f:
+    with open(log_file, encoding="utf-8", errors="ignore", newline="\n") as f:
         for line in f:
             m = re.match(r"\[([^\]]+)\] cmd=\S+ url=(https?://\S+)(?: (.*))?$",
                          line.rstrip("\n"))
@@ -1107,7 +1122,7 @@ EOF
 
 cmd_history() {
     local listing picked_row picked_url picked_title
-    listing=$(hist_render_listing "$LOG_FILE" "$HIST_TITLES_FILE") || true
+    listing=$(hist_render_listing "$PLAY_FILE" "$HIST_TITLES_FILE") || true
 
     [[ -z "$listing" ]] && { echo "No history yet."; return 0; }
 
@@ -1135,7 +1150,7 @@ fav_save() {
     local name="$1" type="$2" title="$3" url="$4" uploader="$5" resume="${6:-false}"
     fav_init
 
-    python3 -c '
+    python3 -I -c '
 import json, sys, os
 path = os.path.expanduser(sys.argv[1])
 name, typ, title, url, uploader, resume_str = sys.argv[2:8]
@@ -1162,7 +1177,7 @@ print(f"Saved \"{name}\".")
 
 fav_list() {
     fav_init
-    python3 -c '
+    python3 -I -c '
 import json, sys, os
 path = os.path.expanduser(sys.argv[1])
 with open(path) as f:
@@ -1185,7 +1200,7 @@ fav_save_now() {
     local url
     url=$(fav_last_url)
     if [[ -z "$url" ]]; then
-        echo "Nothing played yet - no URL found in $LOG_FILE."
+        echo "Nothing played yet - no URL found in $PLAY_FILE."
         return 1
     fi
 
@@ -1225,13 +1240,13 @@ fav_add_playlist() {
     [[ -z "$q" ]] && { echo "Usage: mp fav playlist [ -resume ] <query>"; exit 1; }
 
     local encoded_query
-    encoded_query=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$q")
+    encoded_query=$(python3 -I -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$q")
     local search_url="https://www.youtube.com/results?search_query=${encoded_query}&sp=EgIQAw%3D%3D"
 
     local raw_results stderr_out
     err_file=$(mktemp)
     if ! raw_results=$(yt-dlp --flat-playlist \
-        --print "%(title)s"$'\t'"%(webpage_url)s"$'\t'"%(uploader)s" \
+        --print "%(webpage_url)s"$'\t'"%(title)s"$'\t'"%(uploader)s" \
         "$search_url" 2>"$err_file"); then
         echo "Error: Playlist search failed." >&2
         cat "$err_file" >&2
@@ -1244,15 +1259,16 @@ fav_add_playlist() {
 
     local selected
     selected=$(echo "$raw_results" | \
-        fzf --delimiter=$'\t' --with-nth=1,3 \
+        fzf --delimiter=$'\t' --with-nth=2,3 \
             --prompt='Select playlist to save: ' --height=15 --reverse)
 
     [[ -z "$selected" ]] && { echo "No selection made."; return; }
 
     local title url uploader
-    title=$(echo "$selected" | cut -f1)
-    url=$(echo "$selected" | cut -f2)
+    url=$(echo "$selected" | cut -f1)
+    title=$(echo "$selected" | cut -f2)
     uploader=$(echo "$selected" | cut -f3)
+    is_youtube_link "$url" || { echo "mp: that result has no YouTube link." >&2; return 1; }
 
     local name
     printf "Save as: " && read -r name
@@ -1275,7 +1291,7 @@ fav_add_video() {
     local raw_results stderr_out
     err_file=$(mktemp)
     if ! raw_results=$(yt-dlp "ytsearch10:${search_query}" \
-        --print "%(title)s"$'\t'"%(duration)s"$'\t'"%(channel)s"$'\t'"%(id)s" \
+        --print "%(id)s"$'\t'"%(title)s"$'\t'"%(duration)s"$'\t'"%(channel)s" \
         2>"$err_file"); then
         echo "Error: Video search failed." >&2
         cat "$err_file" >&2
@@ -1288,16 +1304,17 @@ fav_add_video() {
 
     local selected
     selected=$(echo "$raw_results" | \
-        fzf --delimiter=$'\t' --with-nth=1,2,3 \
+        fzf --delimiter=$'\t' --with-nth=2,3,4 \
             --prompt='Select video to save: ' --height=15 --reverse)
 
     [[ -z "$selected" ]] && { echo "No selection made."; return; }
 
     local title duration channel id
-    title=$(echo "$selected" | cut -f1)
-    duration=$(echo "$selected" | cut -f2)
-    channel=$(echo "$selected" | cut -f3)
-    id=$(echo "$selected" | cut -f4)
+    id=$(echo "$selected" | cut -f1)
+    title=$(echo "$selected" | cut -f2)
+    duration=$(echo "$selected" | cut -f3)
+    channel=$(echo "$selected" | cut -f4)
+    [[ "$id" =~ ^[A-Za-z0-9_-]+$ ]] || { echo "mp: that result has no video id." >&2; return 1; }
 
     local name
     printf "Save as: " && read -r name
@@ -1313,7 +1330,7 @@ fav_play() {
     fav_init
 
     local result
-    if ! result=$(python3 -c '
+    if ! result=$(python3 -I -c '
 import json, sys, os
 path = os.path.expanduser(sys.argv[1])
 name = sys.argv[2]
@@ -1350,7 +1367,7 @@ fav_remove() {
     [[ -z "$name" ]] && { echo "Usage: mp fav remove <name>"; exit 1; }
     fav_init
 
-    python3 -c '
+    python3 -I -c '
 import json, sys, os
 path = os.path.expanduser(sys.argv[1])
 name = sys.argv[2]
@@ -1373,7 +1390,7 @@ fav_rename() {
     [[ -z "$old_name" || -z "$new_name" ]] && { echo "Usage: mp fav rename <old> <new>"; exit 1; }
     fav_init
 
-    python3 -c '
+    python3 -I -c '
 import json, sys, os
 path = os.path.expanduser(sys.argv[1])
 old_name, new_name = sys.argv[2], sys.argv[3]
@@ -1447,7 +1464,7 @@ cmd_fav() {
         *)
             if [[ -z "$rest" ]]; then
                 # Check if it's a saved favorite name; if so, play it
-                if python3 -c '
+                if python3 -I -c '
 import json, sys, os
 path = os.path.expanduser(sys.argv[1])
 name = sys.argv[2]

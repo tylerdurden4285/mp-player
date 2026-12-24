@@ -92,9 +92,9 @@ With `-ai`, your search text is sent to that model.
 - If YouTube refuses playback, `mp` runs `yt-dlp --update-to nightly` and tries again.
   This changes your installed `yt-dlp`.
   A `yt-dlp` installed by your distribution cannot update itself this way.
-- Your searches and played links are stored in the log file.
-  Favorites and history titles are stored in `~/.config/yt-dlp/`.
+- Your searches and player messages are stored in `yt.log`, and played links in `history.log`.
+  Both are in `~/.config/yt-dlp/`, next to favorites and history titles.
 
 ## Check
 
-`bash tests/check_mp.sh` runs an offline check that text from web pages cannot reach `mpv` or `yt-dlp` as an option.
+`bash tests/check_mp.sh` runs an offline check that text from web pages cannot become a link, an option or code.
