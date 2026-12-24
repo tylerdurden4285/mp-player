@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # mp - single command for yt-dlp music workflow
-# Version: 1.3.2
+# Version: 1.4.0
 
 set -euo pipefail
 
@@ -12,7 +12,7 @@ for dep in yt-dlp mpv fzf python3; do
     fi
 done
 
-VERSION="1.3.2"
+VERSION="1.4.0"
 CONFIG_DIR="${HOME}/.config/yt-dlp"
 ENV_FILE="${CONFIG_DIR}/ytmusic.env"
 [[ -f "$ENV_FILE" ]] && source "$ENV_FILE"
@@ -101,7 +101,7 @@ show_version() {
 
 show_man() {
     cat <<'EOF'
-MP(1)                           mp 1.3.2                          MP(1)
+MP(1)                           mp 1.4.0                          MP(1)
 
 NAME
        mp - search, play, and download music from YouTube
@@ -244,12 +244,11 @@ HISTORY
 
 DEPENDENCIES
        Required: yt-dlp, mpv, fzf, python3, ffmpeg (downloads), a
-       JavaScript runtime for YouTube (deno or node), PipeWire.
+       JavaScript runtime for YouTube (deno or node).
        Optional: ollama (-ai), mid3v2 (-ai tagging).
 
 FILES
        ~/.local/bin/mp
-       ~/.local/bin/yt_no_visual.lua
        ~/.config/yt-dlp/ytmusic.env
        ~/.config/yt-dlp/favorites.json
        ~/Music/yt-dlp/
@@ -597,14 +596,14 @@ run_mpv_auto_update() {
     if [[ "$HEADLESS" == true ]]; then
         run_cmd=(mpv "${args[@]}" --no-video --msg-level=statusline=no --cache=yes --demuxer-readahead-secs=30)
     else
-        run_cmd=(mpv --force-window=immediate --msg-level=statusline=no --script="$HOME/.local/bin/yt_no_visual.lua" --cache=yes --demuxer-readahead-secs=30 "${args[@]}")
+        run_cmd=(mpv --force-window=immediate --msg-level=statusline=no --cache=yes --demuxer-readahead-secs=30 "${args[@]}")
     fi
     
     (
         echo "--- mpv start: $target_url ---" >> "$LOG_FILE"
         t0=$(date +%s)
         rc=0
-        "${run_cmd[@]}" "$target_url" >> "$LOG_FILE" 2>&1 || rc=$?
+        "${run_cmd[@]}" -- "$target_url" >> "$LOG_FILE" 2>&1 || rc=$?
         echo "--- mpv exit: rc=$rc ---" >> "$LOG_FILE"
         
         # Watchdog. YouTube intermittently 403s or hands yt-dlp format
@@ -625,9 +624,9 @@ run_mpv_auto_update() {
         fi
         if [[ -n "$reason" ]]; then
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] Auto-updating yt-dlp to nightly due to $reason..." >> "$LOG_FILE"
-            yt-dlp --update-to nightly >> "$LOG_FILE" 2>&1
+            yt-dlp --update-to nightly >> "$LOG_FILE" 2>&1 || true
             echo "--- mpv retry start: $target_url ---" >> "$LOG_FILE"
-            "${run_cmd[@]}" "$target_url" >> "$LOG_FILE" 2>&1 || rc=$?
+            "${run_cmd[@]}" -- "$target_url" >> "$LOG_FILE" 2>&1 || rc=$?
             echo "--- mpv retry exit: rc=$rc ---" >> "$LOG_FILE"
         fi
     ) & disown
@@ -648,7 +647,7 @@ log_mpv() {
 launch_mpv() {
     local url="$1" video_fmt="$2" cmd_label="$3" title="${4:-}" resume_wanted="${5:-false}"
 
-    local mpv_args=(--ao=pipewire --audio-buffer=1.0)
+    local mpv_args=(--audio-buffer=1.0)
     if [[ "$VIDEO" == true ]]; then
         mpv_args+=(--ytdl-format="bestvideo+234/bestvideo+233/bestvideo+ba[protocol^=m3u8]/$video_fmt")
     else
@@ -669,13 +668,11 @@ launch_mpv() {
 # fav_last_url - URL of the most recently started playback, from the log
 fav_last_url() {
     local url
-    url=$(LC_ALL=C grep -aE '^\[[^]]+\] cmd=' "$LOG_FILE" 2>/dev/null \
-        | LC_ALL=C grep -aoE 'url=[^ ]+' \
-        | sed -nE 's/^url=(.+)/\1/p' \
+    url=$(LC_ALL=C sed -nE 's#^\[[^]]+\] cmd=[^ ]+ url=(https?://[^ ]+).*#\1#p' "$LOG_FILE" 2>/dev/null \
         | tail -n 1)
     if [[ -z "$url" ]]; then
         url=$(LC_ALL=C grep -a '^--- mpv start: ' "$LOG_FILE" 2>/dev/null \
-            | sed -nE 's/^--- mpv start: ([^[:space:]]+).*/\1/p' \
+            | sed -nE 's#^--- mpv start: (https?://[^[:space:]]+).*#\1#p' \
             | tail -n 1)
     fi
     printf '%s' "$url"
@@ -844,19 +841,19 @@ cmd_download() {
             --extract-audio \
             --embed-metadata \
             -o "${YT_DOWNLOAD_DIR}/%(playlist_title)s/%(playlist_index)s - %(artist,uploader)s - %(title)s [%(id)s].%(ext)s" \
-            "$url"
+            -- "$url"
         return
     fi
 
     local title id filepath
-    title=$(yt-dlp --no-download --print "%(title)s" "$url" 2>/dev/null)
-    id=$(yt-dlp --no-download --print "%(id)s" "$url" 2>/dev/null)
+    title=$(yt-dlp --no-download --print "%(title)s" -- "$url" 2>/dev/null)
+    id=$(yt-dlp --no-download --print "%(id)s" -- "$url" 2>/dev/null)
 
     yt-dlp -f "234/233/bestaudio/best" \
         --extract-audio \
         --embed-metadata \
         -o "${YT_DOWNLOAD_DIR}/%(artist,uploader)s - %(title)s [%(id)s].%(ext)s" \
-        "$url"
+        -- "$url"
 
     if [[ -n "$id" ]]; then
         filepath=$(find "$YT_DOWNLOAD_DIR" -type f -name "*${id}*" -print -quit 2>/dev/null)
@@ -947,7 +944,7 @@ cmd_playlist() {
                 --extract-audio \
                 --embed-metadata \
                 -o "${YT_DOWNLOAD_DIR}/%(playlist_title)s/%(playlist_index)s - %(artist,uploader)s - %(title)s [%(id)s].%(ext)s" \
-                "$selected_url"
+                -- "$selected_url"
             ;;
         u|U) echo "$selected_url" ;;
         *) return ;;
@@ -981,7 +978,7 @@ entries = []
 try:
     with open(log_file, encoding="utf-8", errors="ignore") as f:
         for line in f:
-            m = re.match(r"\[([^\]]+)\] cmd=\S+ url=(\S+)(?: (.*))?$",
+            m = re.match(r"\[([^\]]+)\] cmd=\S+ url=(https?://\S+)(?: (.*))?$",
                          line.rstrip("\n"))
             if not m:
                 continue
@@ -1201,11 +1198,11 @@ fav_save_now() {
     echo "Fetching info..."
     local title="" uploader=""
     if [[ "$type" == "playlist" ]]; then
-        title=$(yt-dlp --flat-playlist --print "%(playlist_title)s" "$url" 2>/dev/null | head -1 || true)
-        uploader=$(yt-dlp --flat-playlist --print "%(uploader)s" "$url" 2>/dev/null | head -1 || true)
+        title=$(yt-dlp --flat-playlist --print "%(playlist_title)s" -- "$url" 2>/dev/null | head -1 || true)
+        uploader=$(yt-dlp --flat-playlist --print "%(uploader)s" -- "$url" 2>/dev/null | head -1 || true)
     else
-        title=$(yt-dlp --no-download --print "%(title)s" "$url" 2>/dev/null | head -1 || true)
-        uploader=$(yt-dlp --no-download --print "%(uploader)s" "$url" 2>/dev/null | head -1 || true)
+        title=$(yt-dlp --no-download --print "%(title)s" -- "$url" 2>/dev/null | head -1 || true)
+        uploader=$(yt-dlp --no-download --print "%(uploader)s" -- "$url" 2>/dev/null | head -1 || true)
     fi
     [[ -z "$title" ]] && title="Unknown Title"
     [[ -z "$uploader" ]] && uploader="Unknown"
@@ -1422,11 +1419,11 @@ cmd_fav() {
             
             local title="" uploader=""
             if [[ "$type" == "playlist" ]]; then
-                title=$(yt-dlp --flat-playlist --print "%(playlist_title)s" "$url" 2>/dev/null | head -1 || true)
-                uploader=$(yt-dlp --flat-playlist --print "%(uploader)s" "$url" 2>/dev/null | head -1 || true)
+                title=$(yt-dlp --flat-playlist --print "%(playlist_title)s" -- "$url" 2>/dev/null | head -1 || true)
+                uploader=$(yt-dlp --flat-playlist --print "%(uploader)s" -- "$url" 2>/dev/null | head -1 || true)
             else
-                title=$(yt-dlp --no-download --print "%(title)s" "$url" 2>/dev/null | head -1 || true)
-                uploader=$(yt-dlp --no-download --print "%(uploader)s" "$url" 2>/dev/null | head -1 || true)
+                title=$(yt-dlp --no-download --print "%(title)s" -- "$url" 2>/dev/null | head -1 || true)
+                uploader=$(yt-dlp --no-download --print "%(uploader)s" -- "$url" 2>/dev/null | head -1 || true)
             fi
             
             [[ -z "$title" ]] && title="Unknown Title"

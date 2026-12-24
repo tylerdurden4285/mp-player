@@ -3,7 +3,7 @@
 Search, play and download audio or video from YouTube in one terminal command.
 It also plays Rumble links. `mp` wraps `yt-dlp`, `fzf` and `mpv`.
 
-Linux only.
+Linux only. Desktop sound goes through whatever `mpv` picks (PipeWire, PulseAudio or ALSA).
 
 ## Requirements
 
@@ -14,36 +14,41 @@ Linux only.
 | `mpv` | playback |
 | `fzf` | picking a result |
 | `ffmpeg` | downloads |
-| Deno or Node.js | YouTube support in `yt-dlp` |
-| PipeWire | sound (`mp` sends audio to PipeWire only) |
+| Deno | YouTube support in `yt-dlp` |
 | `ollama` (optional) | the `-ai` flag |
 | `mid3v2` (optional) | artist and title tags with `mp dl -ai` |
 
 ## Install
 
-1. Install the packages (Debian or Ubuntu):
+1. Install the packages for your system. Run these as root (for example with `sudo`).
+   The `mutagen` package is optional and provides `mid3v2`.
 
-       sudo apt install mpv fzf python3 ffmpeg curl
-       sudo apt install python3-mutagen    # optional, provides mid3v2
+       # Debian, Ubuntu, Mint
+       apt install mpv fzf python3 ffmpeg curl unzip python3-mutagen
+       # Fedora
+       dnf install mpv fzf python3 ffmpeg-free curl unzip python3-mutagen
+       # Arch, Manjaro
+       pacman -S mpv fzf python ffmpeg curl python-mutagen deno
+       # openSUSE Tumbleweed
+       zypper install mpv fzf python3 ffmpeg curl unzip python3-mutagen
+       # Alpine
+       apk add bash mpv fzf python3 ffmpeg curl py3-mutagen deno
 
-2. Install the official `yt-dlp` program (x86_64). Distribution packages are often
-   too old for YouTube.
+2. Install the official `yt-dlp` program. Distribution packages are often too old for YouTube.
 
        mkdir -p ~/.local/bin
-       curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o ~/.local/bin/yt-dlp
+       curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o ~/.local/bin/yt-dlp
        chmod +x ~/.local/bin/yt-dlp
 
-3. Install [Deno](https://deno.land). To use Node.js instead, run:
+3. Install [Deno](https://deno.land) if step 1 did not (Debian, Ubuntu, Fedora, openSUSE):
 
-       mkdir -p ~/.config/yt-dlp
-       echo '--js-runtimes node' >> ~/.config/yt-dlp/config
+       curl -fsSL https://deno.land/install.sh | sh
 
-4. From this folder, install `mp` and its helper file. Both must be installed:
+4. From this folder, install `mp`:
 
        install -Dm755 mp ~/.local/bin/mp
-       install -Dm644 yt_no_visual.lua ~/.local/bin/yt_no_visual.lua
 
-5. Make sure `~/.local/bin` is on your `PATH`, then check:
+5. Open a new terminal. Make sure `~/.local/bin` is on your `PATH`, then check:
 
        mp --version
        mp url -1 "big buck bunny"
@@ -86,5 +91,10 @@ With `-ai`, your search text is sent to that model.
 
 - If YouTube refuses playback, `mp` runs `yt-dlp --update-to nightly` and tries again.
   This changes your installed `yt-dlp`.
+  A `yt-dlp` installed by your distribution cannot update itself this way.
 - Your searches and played links are stored in the log file.
   Favorites and history titles are stored in `~/.config/yt-dlp/`.
+
+## Check
+
+`bash tests/check_mp.sh` runs an offline check that text from web pages cannot reach `mpv` or `yt-dlp` as an option.
